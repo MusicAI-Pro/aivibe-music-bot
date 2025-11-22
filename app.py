@@ -1,33 +1,24 @@
 from flask import Flask, request, jsonify
 import telebot
 import os
-import requests
-import json
-from telebot import types
+import logging
+
+# Детальное логирование
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
-# ТОКЕНЫ ИЗ HEROKU
 BOT_TOKEN = os.environ.get('BOT_TOKEN', '8566712368:AAFYu2qC4tWTZIWRxycXo0S5h_ViqDCzZnk')
-YOOKASSA_TOKEN = os.environ.get('YOOKASSA_TOKEN', 'live_V_UIQFJhe7KhtlW6kugwFuQWq7ZjEZiKTP1ef6Tuqpw')
-
 bot = telebot.TeleBot(BOT_TOKEN)
 
-# БАЗА ДАННЫХ
-users_db = {}
+logger.info("🎵 AIVibe Bot initialized!")
 
-# КЛАВИАТУРЫ
-def create_main_keyboard():
-    keyboard = types.ReplyKeyboardMarkup(row_width=2, resize_keyboard=True)
-    buttons = ['🎵 Создать песню', '🎸 Выбрать стиль', '💫 Мои треки', 
-               '👥 Пригласить друга', '💰 Баланс', '⚙️ Настройки']
-    keyboard.add(*[types.KeyboardButton(btn) for btn in buttons])
-    return keyboard
-
-# ПРИВЕТСТВИЕ
 @bot.message_handler(commands=['start'])
 def send_welcome(message):
-    welcome_text = """🤖 **AIVIBE MUSIC - ВАШ AI КОМПОЗИТОР!** 🎵
+    try:
+        logger.info(f"👤 Received /start from {message.chat.id}")
+        welcome_text = """🤖 **AIVIBE MUSIC - ВАШ AI КОМПОЗИТОР!** 🎵
 
 ✨ Превращаю ваши идеи в музыкальные шедевры!
 🎭 Умный подбор стиля под любую историю
@@ -35,40 +26,62 @@ def send_welcome(message):
 💫 Профессиональное качество звука
 
 👇 **ВЫБЕРИТЕ ДЕЙСТВИЕ:**"""
-    
-    bot.send_message(message.chat.id, welcome_text, reply_markup=create_main_keyboard())
+        
+        bot.send_message(message.chat.id, welcome_text)
+        logger.info("✅ Welcome message sent!")
+    except Exception as e:
+        logger.error(f"💥 Error sending message: {e}")
 
-# ГЛАВНАЯ СТРАНИЦА
 @app.route('/')
 def home():
     return "🤖 AIVibe Music Bot is running! 🎵"
 
-# ВЕБХУК ДЛЯ TELEGRAM
-@app.route('/webhook', methods=['POST'])
+# ВАЖНО: Webhook должен быть на корневом URL или правильном пути
+@app.route('/webhook', methods=['POST', 'GET'])
 def webhook():
-    if request.headers.get('content-type') == 'application/json':
-        json_string = request.get_data().decode('utf-8')
-        update = telebot.types.Update.de_json(json_string)
-        bot.process_new_updates([update])
-        return 'OK'
-    else:
-        return 'Error'
+    try:
+        logger.info("📥 Webhook called")
+        
+        if request.method == 'GET':
+            logger.info("🔍 GET request - webhook is alive")
+            return jsonify({"status": "webhook is ready"})
+        
+        # POST request from Telegram
+        if request.headers.get('content-type') == 'application/json':
+            json_string = request.get_data().decode('utf-8')
+            logger.info(f"📨 Received update: {json_string[:200]}...")
+            
+            update = telebot.types.Update.de_json(json_string)
+            bot.process_new_updates([update])
+            
+            logger.info("✅ Update processed successfully!")
+            return 'OK'
+        else:
+            logger.warning("❌ Wrong content-type")
+            return 'Error: Wrong content-type', 400
+            
+    except Exception as e:
+        logger.error(f"💥 Webhook error: {e}")
+        return f'Error: {str(e)}', 500
 
-# ПРОВЕРКА ЗДОРОВЬЯ
-@app.route('/health')
-def health():
-    return jsonify({"status": "ok", "bot": "running"})
+# Альтернативный маршрут для теста
+@app.route('/test', methods=['GET'])
+def test():
+    return jsonify({"status": "ok", "message": "Test route works!"})
 
-# ЗАПУСК
 if __name__ == '__main__':
-    print("🚀 Запуск AIVibe Music Bot...")
+    logger.info("🚀 Starting AIVibe Bot...")
+    port = int(os.environ.get('PORT', 5000))
     
-    # Для Heroku
+    # Для Heroku автоматически настраиваем вебхук
     if 'DYNO' in os.environ:
-        port = int(os.environ.get('PORT', 5000))
-        print(f"🌐 Heroku запуск на порту: {port}")
-        app.run(host='0.0.0.0', port=port)
-    else:
-        # Локальный запуск
-        print("🤖 Локальный запуск...")
-        bot.polling()
+        webhook_url = f"https://aivibe-music.herokuapp.com/webhook"
+        logger.info(f"🌐 Setting webhook to: {webhook_url}")
+        try:
+            bot.remove_webhook()
+            bot.set_webhook(url=webhook_url)
+            logger.info("✅ Webhook set successfully!")
+        except Exception as e:
+            logger.error(f"❌ Failed to set webhook: {e}")
+    
+    app.run(host='0.0.0.0', port=port)
