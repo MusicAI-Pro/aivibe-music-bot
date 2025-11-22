@@ -1,4 +1,4 @@
-from flask import Flask, request
+from flask import Flask, request, jsonify
 import telebot
 import os
 import requests
@@ -7,12 +7,9 @@ from telebot import types
 
 app = Flask(__name__)
 
-# БЕЗОПАСНОЕ ПОЛУЧЕНИЕ ТОКЕНОВ ИЗ HEROKU
-BOT_TOKEN = os.environ.get('BOT_TOKEN')
-YOOKASSA_TOKEN = os.environ.get('YOOKASSA_TOKEN')
-
-if not BOT_TOKEN:
-    raise ValueError("❌ BOT_TOKEN не найден! Настройте в Heroku Config Vars")
+# ТОКЕНЫ ИЗ HEROKU
+BOT_TOKEN = os.environ.get('BOT_TOKEN', '8566712368:AAFYu2qC4tWTZIWRxycXo0S5h_ViqDCzZnk')
+YOOKASSA_TOKEN = os.environ.get('YOOKASSA_TOKEN', 'live_V_UIQFJhe7KhtlW6kugwFuQWq7ZjEZiKTP1ef6Tuqpw')
 
 bot = telebot.TeleBot(BOT_TOKEN)
 
@@ -41,10 +38,12 @@ def send_welcome(message):
     
     bot.send_message(message.chat.id, welcome_text, reply_markup=create_main_keyboard())
 
+# ГЛАВНАЯ СТРАНИЦА
 @app.route('/')
 def home():
     return "🤖 AIVibe Music Bot is running! 🎵"
 
+# ВЕБХУК ДЛЯ TELEGRAM
 @app.route('/webhook', methods=['POST'])
 def webhook():
     if request.headers.get('content-type') == 'application/json':
@@ -52,13 +51,24 @@ def webhook():
         update = telebot.types.Update.de_json(json_string)
         bot.process_new_updates([update])
         return 'OK'
-    return 'Error'
+    else:
+        return 'Error'
 
+# ПРОВЕРКА ЗДОРОВЬЯ
+@app.route('/health')
+def health():
+    return jsonify({"status": "ok", "bot": "running"})
+
+# ЗАПУСК
 if __name__ == '__main__':
-    # Автоматическая настройка вебхука
-    webhook_url = f"https://{os.environ.get('HEROKU_APP_NAME', 'aivibe-music')}.herokuapp.com/webhook"
-    bot.remove_webhook()
-    bot.set_webhook(url=webhook_url)
-    print(f"✅ Вебхук установлен: {webhook_url}")
+    print("🚀 Запуск AIVibe Music Bot...")
     
-    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)))
+    # Для Heroku
+    if 'DYNO' in os.environ:
+        port = int(os.environ.get('PORT', 5000))
+        print(f"🌐 Heroku запуск на порту: {port}")
+        app.run(host='0.0.0.0', port=port)
+    else:
+        # Локальный запуск
+        print("🤖 Локальный запуск...")
+        bot.polling()
